@@ -786,6 +786,11 @@ select#prov option{color:#183334 !important;-webkit-text-fill-color:#183334 !imp
 .province-flag{display:block;width:54px;height:34px;object-fit:cover;border:1px solid rgba(25,39,58,.14);border-radius:6px;box-shadow:0 2px 7px rgba(20,35,55,.12);background:#fff}
 .province-flag-placeholder{display:flex;width:54px;height:34px;align-items:center;justify-content:center;border:1px solid rgba(25,39,58,.14);border-radius:6px;background:#fff;font-size:21px;box-shadow:0 2px 7px rgba(20,35,55,.08)}
 @media(max-width:600px){.province-flag{width:48px;height:30px}.province-flag-placeholder{width:48px;height:30px}}
+
+/* Configuration : mise à jour des données */
+.cfg-info{margin:0;font-size:.82rem;line-height:1.5;color:var(--ink2);white-space:pre-line}
+.cfg-msg{margin:0;font-size:.82rem;line-height:1.45;font-weight:600}
+.cfg-msg:empty{display:none}
 </style>
 </head>
 <body>
@@ -823,6 +828,16 @@ select#prov option{color:#183334 !important;-webkit-text-fill-color:#183334 !imp
         <p data-i18n="hypSub"></p>
       </div>
       <div id="fields"></div>
+      <details class="grp" id="cfg">
+        <summary data-i18n="cfgTitle"></summary>
+        <div class="fields">
+          <p class="cfg-info" id="cfg-info"></p>
+          <button class="btn primary" id="cfg-update" type="button" data-i18n="cfgBtn"></button>
+          <button class="btn link" id="cfg-import" type="button" data-i18n="cfgImport"></button>
+          <input type="file" id="cfg-file" accept=".json,application/json" hidden>
+          <p class="cfg-msg" id="cfg-msg" role="status"></p>
+        </div>
+      </details>
       <div class="aside-foot">
         <button class="btn" id="reset-h" type="button" data-i18n="resetH"></button>
         <small id="calcstate" aria-live="polite"></small>
@@ -1433,6 +1448,14 @@ fr: {
   dataline: function (d) { return 'Données fiscales et de retraite à jour au ' + d + '.'; },
   stale: 'Ces données datent de plus d’un mois et peuvent être périmées. Vérifiez les barèmes à la source avant de vous fier aux résultats.',
   hypTitle: 'Hypothèses',
+  cfgTitle: 'Configuration', cfgBtn: 'Mise à jour des données', cfgImport: 'Importer un fichier data.json',
+  cfgInfo: function (asOf, ver, last, next) { return 'Données à jour au ' + asOf + ' (version ' + ver + ').\nDernière vérification : ' + last + '.\nProchaine vérification automatique : ' + next + '.'; },
+  cfgNever: 'aucune', cfgChecking: 'Vérification en cours…',
+  cfgUpdated: function (d) { return 'Données mises à jour : à jour au ' + d + '.'; },
+  cfgCurrent: 'Aucune version plus récente n’est publiée.',
+  cfgNoFetch: 'La vérification en ligne n’est pas possible ici. Utilisez « Importer un fichier data.json ».',
+  cfgBadFile: 'Ce fichier n’est pas un fichier de données valide. Rien n’a été changé.',
+  cfgOlder: 'Ce fichier n’est pas plus récent que les données actuelles. Rien n’a été changé.',
   hypSub: 'Valeurs modifiables : rendements, inflation, CELI, indexation. Les barèmes d’impôt et les montants des régimes publics viennent des données mises à jour (voir les avertissements).',
   resetH: 'Rétablir les hypothèses par défaut',
   sit: 'Votre situation',
@@ -1673,6 +1696,14 @@ fr: {
 en: {
   docTitle: 'Retirement planner (Canada)',
   notice: 'Estimation tool for information only: it is not financial, tax or legal advice.',
+  cfgTitle: 'Settings', cfgBtn: 'Update data', cfgImport: 'Import a data.json file',
+  cfgInfo: function (asOf, ver, last, next) { return 'Data as of ' + asOf + ' (version ' + ver + ').\nLast check: ' + last + '.\nNext automatic check: ' + next + '.'; },
+  cfgNever: 'none', cfgChecking: 'Checking…',
+  cfgUpdated: function (d) { return 'Data updated: as of ' + d + '.'; },
+  cfgCurrent: 'No newer version has been published.',
+  cfgNoFetch: 'Online checking is not possible here. Use “Import a data.json file”.',
+  cfgBadFile: 'This is not a valid data file. Nothing was changed.',
+  cfgOlder: 'This file is not newer than the current data. Nothing was changed.',
   noticeLink: 'Disclaimers and limits',
   back: '← Back to the planner', infoLink: 'Disclaimers and limits',
   title: 'Retirement planner',
@@ -2874,7 +2905,7 @@ function updateSteps() {
     if (n === cur) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
   });
 }
-function rebuildAll() { applyStatic(); buildProv(); buildHH(); buildSame(); buildPersons(); buildObj(); buildCmp(); buildRp(); buildScbs(); buildFields(); renderDataLine(); renderWarnings(); renderNotes(); }
+function rebuildAll() { applyStatic(); buildProv(); buildHH(); buildSame(); buildPersons(); buildObj(); buildCmp(); buildRp(); buildScbs(); buildFields(); renderDataLine(); renderWarnings(); renderNotes(); renderCfg(); }
 function example() {
   var h = S.h;
   h.prov = h.prov || 'ON';
@@ -2887,15 +2918,73 @@ function example() {
   S.scs = [mk(2034, 2037, 24000), mk(2036, 2039, 27000), blankSc()];
   save(); rebuildAll(); run();
 }
-function loadRemoteData() {
-  if (!/^https?:$/.test(location.protocol)) return;
+/* mise à jour des données : à l'ouverture, au 1er de chaque mois si la page reste ouverte, et sur demande */
+var DATA_KEY = 'retraite-donnees', CHECK_KEY = 'retraite-verification', lastCheck = null, cfgState = null, checking = false;
+function validData(d) {
+  var num = function (a) { return Array.isArray(a) && a.length > 0 && a.every(isNum); };
+  var scale = function (x) { return !!x && num(x.thr) && num(x.rate) && x.thr.length === x.rate.length && isNum(x.bpa) && isNum(x.cred); };
   try {
-    fetch('data.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (!d || !d.asOf || !d.federal || !d.provinces || d.asOf <= DATA.asOf) return;
-      var keep = clone(S.h); setData(d); S.h = keep; cache = {}; susCache = {}; optCache = {};
-      rebuildAll(); run();
-    }).catch(function () { /* hors ligne ou fichier absent : on garde les données intégrées */ });
-  } catch (e) { /* ignoré */ }
+    return !!d && /^\d{4}-\d{2}-\d{2}$/.test(d.asOf) && typeof d.version === 'string' && isNum(d.baseYear) && scale(d.federal) &&
+      ['QC', 'ON', 'BC', 'AB', 'SK', 'MB', 'NB', 'NS', 'PE', 'NL'].every(function (k) { return scale(d.provinces[k]) && !!d.provinces[k].name; }) &&
+      isNum(d.pensions.cppMax65) && isNum(d.pensions.oasFull65) && isNum(d.pensions.tfsaLimit) && isNum(d.rrif['71']) &&
+      d.sources.every(function (s) { return /^https:\/\//.test(s.u) && !!s.t; });
+  } catch (e) { return false; }
+}
+/* données reçues lors d'une visite précédente, si elles sont plus récentes que celles intégrées */
+function restoreData() {
+  try {
+    lastCheck = localStorage.getItem(CHECK_KEY);
+    var d = JSON.parse(localStorage.getItem(DATA_KEY));
+    if (validData(d) && d.asOf > DATA.asOf) setData(d);
+  } catch (e) { /* stockage indisponible ou contenu invalide */ }
+}
+function applyData(d) {
+  if (!validData(d)) return 'cfgBadFile';
+  if (d.asOf <= DATA.asOf) return 'cfgOlder';
+  var raw = JSON.stringify(d);
+  setData(d); cache = {}; susCache = {}; optCache = {};
+  try { localStorage.setItem(DATA_KEY, raw); } catch (e) { /* ignoré */ }
+  rebuildAll(); run();
+  return 'cfgUpdated';
+}
+function renderCfg() {
+  var now = new Date(), next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  var long = function (d) { return d.toLocaleDateString(locale(), { year: 'numeric', month: 'long', day: 'numeric' }); };
+  var last = lastCheck ? new Date(lastCheck) : null;
+  $('#cfg-info').textContent = t('cfgInfo', fmtLongDate(DATA.asOf), DATA.version, last && !isNaN(last) ? long(last) : t('cfgNever'), long(next));
+  $('#cfg-msg').textContent = cfgState ? t(cfgState, fmtLongDate(DATA.asOf)) : '';
+}
+function setCfg(state) { cfgState = state; renderCfg(); }
+/* manual : déclenché par le bouton, le résultat est alors affiché */
+function loadRemoteData(manual) {
+  if (!/^https?:$/.test(location.protocol)) { if (manual) setCfg('cfgNoFetch'); return; }
+  if (checking) return;
+  checking = true;
+  if (manual) setCfg('cfgChecking');
+  fetch('data.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (d) {
+    if (!validData(d)) throw new Error('data');
+    lastCheck = new Date().toISOString();
+    try { localStorage.setItem(CHECK_KEY, lastCheck); } catch (e) { /* ignoré */ }
+    var res = applyData(d);
+    setCfg(res === 'cfgUpdated' ? res : manual ? 'cfgCurrent' : cfgState);
+  }).catch(function () { /* hors ligne ou fichier absent : on garde les données actuelles */
+    if (manual) setCfg('cfgNoFetch');
+  }).then(function () { checking = false; });
+}
+function monthlyCheck() {
+  var last = lastCheck ? new Date(lastCheck) : null, now = new Date();
+  if (!last || last.getFullYear() !== now.getFullYear() || last.getMonth() !== now.getMonth()) { renderDataLine(); loadRemoteData(false); }
+}
+function importData(e) {
+  var file = e.target.files && e.target.files[0]; if (!file) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    var d = null;
+    try { d = JSON.parse(String(rd.result).replace(/^\uFEFF/, '')); } catch (err) { /* fichier illisible */ }
+    setCfg(applyData(d));
+  };
+  rd.readAsText(file);
+  e.target.value = '';
 }
 function route() {
   var info = location.hash === '#avertissements' || location.hash === '#methode';
@@ -3038,6 +3127,7 @@ function exportXlsx() {
 
 function init() {
   setData(JSON.parse($('#data').textContent));
+  restoreData();
   load();
   if (!S.objDiff) { S.h.obj1Ans = 0; S.h.objB = S.h.objA; }
   rebuildAll();
@@ -3101,8 +3191,13 @@ function init() {
     HKEYS.forEach(function (k) { S.h[k] = d[k]; });
     save(); buildFields(); buildScbs(); schedule();
   });
+  $('#cfg-update').addEventListener('click', function () { loadRemoteData(true); });
+  $('#cfg-import').addEventListener('click', function () { $('#cfg-file').click(); });
+  $('#cfg-file').addEventListener('change', importData);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) monthlyCheck(); });
+  setInterval(monthlyCheck, 36e5);
   run();
-  loadRemoteData();
+  loadRemoteData(false);
 }
 init();
 })();
