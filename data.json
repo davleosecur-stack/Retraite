@@ -1,7 +1,7 @@
 {
- "asOf": "2026-11-07",
+ "asOf": "2026-12-30",
  "baseYear": 2026,
- "version": "2026.11",
+ "version": "2026.12",
  "federal": {
   "thr": [
    0,
@@ -379,45 +379,66 @@
  "sources": [
   {
    "t": {
-    "fr": "ARC — taux d’imposition des particuliers pour 2026",
-    "en": "CRA — 2026 individual tax rates"
+    "fr": "ARC — taux et paliers d’imposition 2026 (fédéral et provinces)",
+    "en": "CRA — 2026 tax rates and brackets (federal and provinces)"
    },
    "u": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html"
   },
   {
    "t": {
-    "fr": "KPMG — taux et paliers d’imposition fédéraux et provinciaux 2026 (au 30 juin 2026)",
-    "en": "KPMG — 2026 federal and provincial/territorial tax rates and brackets (as of June 30, 2026)"
-   },
-   "u": "https://assets.kpmg.com/content/dam/kpmgsites/ca/pdf/services/tax/personal-tables/ca-federal-and-provincial-territorial-income-tax-rates-and-brackets-for-2026.pdf.coredownload.inline.pdf"
-  },
-  {
-   "t": {
-    "fr": "TaxTips.ca — crédits d’impôt personnels non remboursables 2026 (révisé le 24 oct. 2026)",
+    "fr": "TaxTips.ca — crédits personnels non remboursables 2026 (révisé le 24 oct. 2026)",
     "en": "TaxTips.ca — 2026 non-refundable personal tax credits (revised Oct. 24, 2026)"
    },
    "u": "https://www.taxtips.ca/nrcredits/tax-credits-2026.htm"
   },
   {
    "t": {
-    "fr": "ARC T4032-ON 2026 — surtaxe et prime-santé de l’Ontario",
-    "en": "CRA T4032-ON 2026 — Ontario surtax and health premium"
+    "fr": "TaxTips.ca — paliers 2026 du Québec",
+    "en": "TaxTips.ca — Quebec 2026 brackets"
    },
-   "u": "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4032-payroll-deductions-tables/t4032on-jan/t4032on-january-general-information.html"
+   "u": "https://www.taxtips.ca/taxrates/qc.htm"
   },
   {
    "t": {
-    "fr": "Service Canada — montants de la PSV (oct.–déc. 2026) et du RPC (2026)",
-    "en": "Service Canada — OAS amounts (Oct.–Dec. 2026) and CPP amounts (2026)"
+    "fr": "TaxTips.ca — paliers 2026 du Manitoba",
+    "en": "TaxTips.ca — Manitoba 2026 brackets"
    },
-   "u": "https://www.canada.ca/en/services/benefits/publicpensions.html"
+   "u": "https://www.taxtips.ca/taxrates/mb.htm"
   },
   {
    "t": {
-    "fr": "Retraite Québec — rente du RRQ",
-    "en": "Retraite Québec — QPP pension"
+    "fr": "TaxTips.ca — surtaxe de l’Ontario 2026",
+    "en": "TaxTips.ca — Ontario 2026 surtax"
    },
-   "u": "https://www.retraitequebec.gouv.qc.ca"
+   "u": "https://www.taxtips.ca/taxrates/on.htm"
+  },
+  {
+   "t": {
+    "fr": "Service Canada — maximums du RPC (2026) et de la PSV (oct.–déc. 2026)",
+    "en": "Service Canada — CPP (2026) and OAS (Oct.–Dec. 2026) maximums"
+   },
+   "u": "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2026-quarterly-october-december.html"
+  },
+  {
+   "t": {
+    "fr": "Gouvernement du Canada — impôt de récupération de la PSV",
+    "en": "Government of Canada — OAS recovery tax"
+   },
+   "u": "https://www.canada.ca/en/services/benefits/publicpensions/old-age-security/recovery-tax.html"
+  },
+  {
+   "t": {
+    "fr": "ARC — plafond CELI",
+    "en": "CRA — TFSA dollar limit"
+   },
+   "u": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account/contributing/calculate-room.html"
+  },
+  {
+   "t": {
+    "fr": "ARC — facteurs prescrits des FERR",
+    "en": "CRA — RRIF prescribed factors"
+   },
+   "u": "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/completing-slips-summaries/t4rsp-t4rif-information-returns/payments/chart-prescribed-factors.html"
   }
  ]
 }
