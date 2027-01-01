@@ -1,14 +1,14 @@
 {
- "asOf": "2026-12-30",
- "baseYear": 2026,
- "version": "2026.12",
+ "asOf": "2027-01-01",
+ "baseYear": 2027,
+ "version": "2027.01",
  "federal": {
   "thr": [
    0,
-   58523,
-   117045,
-   181440,
-   258482
+   60044,
+   120088,
+   186157,
+   265203
   ],
   "rate": [
    0.14,
@@ -17,30 +17,30 @@
    0.29,
    0.33
   ],
-  "bpa": 16452,
+  "bpa": 16879,
   "cred": 0.14,
   "age": {
-   "amt": 9208,
-   "thr": 46432,
-   "elim": 107819
+   "amt": 9448,
+   "thr": 47639,
+   "elim": 110626
   },
   "pens": 2000,
-  "clawThr": 95323,
+  "clawThr": 97801,
   "clawRate": 0.15,
   "qcAbatt": 0.165,
   "splitMax": 0.5,
   "cgIncl": 0.5
  },
  "pensions": {
-  "cppMax65": 18092,
-  "oasFull65": 9150,
+  "cppMax65": 18941,
+  "oasFull65": 9187,
   "oas75": 0.1,
   "cppDefer": 0.007,
   "oasDefer": 0.006,
-  "tfsaLimit": 7000,
+  "tfsaLimit": 7500,
   "note": {
-   "cpp": "1 507,65 $/mois en 2026 (RPC et RRQ)",
-   "oas": "762,50 $/mois, oct.–déc. 2026 (65 à 74 ans)"
+   "cpp": "1 578,42 $/mois en 2027 (RPC et RRQ)",
+   "oas": "765,55 $/mois, janv.–mars 2027 (65 à 74 ans)"
   }
  },
  "rrif": {
@@ -78,9 +78,9 @@
    },
    "thr": [
     0,
-    54345,
-    108680,
-    132245
+    56055,
+    112105,
+    136410
    ],
    "rate": [
     0.14,
@@ -88,7 +88,7 @@
     0.24,
     0.2575
    ],
-   "bpa": 18952,
+   "bpa": 19549,
    "cred": 0.14,
    "pens": 0,
    "idx": "infl",
@@ -101,8 +101,8 @@
    },
    "thr": [
     0,
-    53891,
-    107785,
+    55023,
+    110049,
     150000,
     220000
    ],
@@ -113,20 +113,20 @@
     0.1216,
     0.1316
    ],
-   "bpa": 12989,
+   "bpa": 13261,
    "cred": 0.0505,
-   "pens": 1796,
+   "pens": 1834,
    "idx": "infl",
    "age": {
-    "amt": 6342,
-    "thr": 47210,
-    "elim": 89490,
+    "amt": 6475,
+    "thr": 48202,
+    "elim": 91369,
     "supp": 0
    },
    "surtax": {
-    "t1": 5818,
+    "t1": 5940,
     "r1": 0.2,
-    "t2": 7446,
+    "t2": 7603,
     "r2": 0.36
    },
    "ohp": true
@@ -161,7 +161,7 @@
    "age": {
     "amt": 5927,
     "thr": 44119,
-    "elim": 83632,
+    "elim": 83633,
     "supp": 0
    }
   },
@@ -172,11 +172,11 @@
    },
    "thr": [
     0,
-    61200,
-    154259,
-    185111,
-    246813,
-    370220
+    62424,
+    157344,
+    188813,
+    251750,
+    377625
    ],
    "rate": [
     0.08,
@@ -186,14 +186,14 @@
     0.14,
     0.15
    ],
-   "bpa": 22769,
+   "bpa": 23225,
    "cred": 0.08,
-   "pens": 1753,
+   "pens": 1788,
    "idx": "infl",
    "age": {
-    "amt": 6345,
-    "thr": 47234,
-    "elim": 89534,
+    "amt": 6472,
+    "thr": 48179,
+    "elim": 91326,
     "supp": 0
    }
   },
@@ -204,23 +204,23 @@
    },
    "thr": [
     0,
-    54532,
-    155805
+    55950,
+    159856
    ],
    "rate": [
     0.105,
     0.125,
     0.145
    ],
-   "bpa": 20381,
+   "bpa": 21411,
    "cred": 0.105,
    "pens": 1000,
    "idx": "infl",
    "age": {
-    "amt": 5901,
-    "thr": 43927,
-    "elim": 83267,
-    "supp": 2569
+    "amt": 6055,
+    "thr": 45069,
+    "elim": 85436,
+    "supp": 3136
    }
   },
   "MB": {
@@ -256,9 +256,9 @@
    },
    "thr": [
     0,
-    52333,
-    104666,
-    193861
+    53693,
+    107388,
+    198902
    ],
    "rate": [
     0.094,
@@ -266,14 +266,14 @@
     0.16,
     0.195
    ],
-   "bpa": 13664,
+   "bpa": 14019,
    "cred": 0.094,
    "pens": 1000,
    "idx": "infl",
    "age": {
-    "amt": 6158,
-    "thr": 45844,
-    "elim": 86897,
+    "amt": 6318,
+    "thr": 47035,
+    "elim": 89155,
     "supp": 0
    }
   },
@@ -284,10 +284,10 @@
    },
    "thr": [
     0,
-    30995,
-    61991,
-    97417,
-    157124
+    32080,
+    64160,
+    100827,
+    162624
    ],
    "rate": [
     0.0879,
@@ -296,14 +296,14 @@
     0.175,
     0.21
    ],
-   "bpa": 11932,
+   "bpa": 12350,
    "cred": 0.0879,
    "pens": 1173,
    "idx": "infl",
    "age": {
-    "amt": 5826,
+    "amt": 6030,
     "thr": 30828,
-    "elim": 69668,
+    "elim": 71028,
     "supp": 0
    }
   },
@@ -346,13 +346,13 @@
    },
    "thr": [
     0,
-    44678,
-    89354,
-    159528,
-    223340,
-    285319,
-    570638,
-    1141275
+    46152,
+    92303,
+    164792,
+    230710,
+    294734,
+    589469,
+    1178938
    ],
    "rate": [
     0.087,
@@ -364,14 +364,14 @@
     0.213,
     0.218
    ],
-   "bpa": 11188,
+   "bpa": 15495,
    "cred": 0.087,
    "pens": 1000,
    "idx": "infl",
    "age": {
-    "amt": 7142,
-    "thr": 39138,
-    "elim": 86751,
+    "amt": 7378,
+    "thr": 40429,
+    "elim": 89616,
     "supp": 0
    }
   }
@@ -379,45 +379,59 @@
  "sources": [
   {
    "t": {
-    "fr": "ARC — taux et paliers d’imposition 2026 (fédéral et provinces)",
-    "en": "CRA — 2026 tax rates and brackets (federal and provinces)"
+    "fr": "ARC — indexation 2027 (paliers et montants fédéraux)",
+    "en": "CRA — 2027 indexation (federal brackets and amounts)"
    },
-   "u": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html"
+   "u": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html"
   },
   {
    "t": {
-    "fr": "TaxTips.ca — crédits personnels non remboursables 2026 (révisé le 24 oct. 2026)",
-    "en": "TaxTips.ca — 2026 non-refundable personal tax credits (revised Oct. 24, 2026)"
+    "fr": "ARC — T4127, formules de retenues sur la paie, janvier 2027",
+    "en": "CRA — T4127 Payroll Deductions Formulas, January 2027"
    },
-   "u": "https://www.taxtips.ca/nrcredits/tax-credits-2026.htm"
+   "u": "https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4127-payroll-deductions-formulas/t4127-jan/t4127-jan-payroll-deductions-formulas-computer-programs.html"
   },
   {
    "t": {
-    "fr": "TaxTips.ca — paliers 2026 du Québec",
-    "en": "TaxTips.ca — Quebec 2026 brackets"
+    "fr": "ARC — formulaires TD1 2027 (montants personnels, en raison de l’âge, revenu de pension)",
+    "en": "CRA — 2027 TD1 forms (personal, age and pension income amounts)"
+   },
+   "u": "https://www.canada.ca/en/revenue-agency/services/forms-publications/td1-personal-tax-credits-returns/td1-forms-pay-received-on-january-1-later.html"
+  },
+  {
+   "t": {
+    "fr": "Finances Québec — paramètres du régime d’imposition des particuliers 2027",
+    "en": "Quebec Finance — 2027 personal income tax parameters"
+   },
+   "u": "https://cdn-contenu.quebec.ca/cdn-contenu/adm/min/finances/publications-adm/parametres/AUTFR_RegimeImpot2027.pdf"
+  },
+  {
+   "t": {
+    "fr": "TaxTips.ca — paliers 2027 du Québec",
+    "en": "TaxTips.ca — Quebec 2027 brackets"
    },
    "u": "https://www.taxtips.ca/taxrates/qc.htm"
   },
   {
    "t": {
-    "fr": "TaxTips.ca — paliers 2026 du Manitoba",
-    "en": "TaxTips.ca — Manitoba 2026 brackets"
-   },
-   "u": "https://www.taxtips.ca/taxrates/mb.htm"
-  },
-  {
-   "t": {
-    "fr": "TaxTips.ca — surtaxe de l’Ontario 2026",
-    "en": "TaxTips.ca — Ontario 2026 surtax"
+    "fr": "TaxTips.ca — paliers et surtaxe 2027 de l’Ontario",
+    "en": "TaxTips.ca — Ontario 2027 brackets and surtax"
    },
    "u": "https://www.taxtips.ca/taxrates/on.htm"
   },
   {
    "t": {
-    "fr": "Service Canada — maximums du RPC (2026) et de la PSV (oct.–déc. 2026)",
-    "en": "Service Canada — CPP (2026) and OAS (Oct.–Dec. 2026) maximums"
+    "fr": "Retraite Québec — rente maximale du RRQ 2027",
+    "en": "Retraite Québec — 2027 maximum QPP pension"
    },
-   "u": "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2026-quarterly-october-december.html"
+   "u": "https://www.retraitequebec.gouv.qc.ca/fr/montants-prestations-et-donnees-base"
+  },
+  {
+   "t": {
+    "fr": "Service Canada — maximums du RPC (2027) et de la PSV (janv.–mars 2027)",
+    "en": "Service Canada — CPP (2027) and OAS (Jan.–Mar. 2027) maximums"
+   },
+   "u": "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2027-quarterly-january-march.html"
   },
   {
    "t": {
@@ -428,10 +442,10 @@
   },
   {
    "t": {
-    "fr": "ARC — plafond CELI",
-    "en": "CRA — TFSA dollar limit"
+    "fr": "ARC — plafond CELI 2027",
+    "en": "CRA — 2027 TFSA dollar limit"
    },
-   "u": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account/contributing/calculate-room.html"
+   "u": "https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/whats-new.html"
   },
   {
    "t": {
