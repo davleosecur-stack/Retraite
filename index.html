@@ -976,6 +976,7 @@ function defaultAssumptions(now) {
     objA: 0, obj1Ans: 0, objB: 0, objIdx: 0.02,
     rrqMax: null, psvFull: null,               // null : valeurs de DATA
     renteIdx: 0, renteIdxAns: 0,
+    objSurv: 1,                                // objectif après le premier décès, en proportion de l'objectif du foyer
     salGrowth: null, payrollRate: 0.07,        // salaire : croissance (null = inflation) et retenues sociales (RPC/RRQ, AE…)
     provIdx: 'rules',                          // 'rules' : règles actuelles (gels); 'infl' : tout indexé à l'inflation
     prov: ''
@@ -1200,7 +1201,7 @@ function simulate(h, hh, persons, sc, opts) {
     const nrR = p.nrRet != null ? p.nrRet : h.rend, yrs = months / 12, nr0 = p.nr0 || 0;
     const nrB = nr0 * Math.pow(1 + nrR, yrs);
     const nrA = Math.min(nrB, (p.nrCost != null && p.nrCost >= 0 ? p.nrCost : nr0) + h.nrYield * nr0 * (nrR === 0 ? yrs : (Math.pow(1 + nrR, yrs) - 1) / nrR));
-    return { ratio, frac, rrq0, psv0, reer: fv(p.reer0, p.cot / 12), nrR, nrB, nrA };
+    return { ratio, frac, rrq65, rrq0, psv0, reer: fv(p.reer0, p.cot / 12), nrR, nrB, nrA };
   });
   const celiStart = P.reduce((s, p) => s + (p ? fv(p.celi0, (p.celiCot || 0) / 12) : 0), 0);
   const celiContrib = P.reduce((s, p) => s + (p ? (p.celiCot || 0) : 0), 0) * months / 12;
@@ -1215,16 +1216,36 @@ function simulate(h, hh, persons, sc, opts) {
   const nrStart = NB[0] + NB[1], NA0sum = NA[0] + NA[1];
   const ageAt = (i, k) => (P[i] ? wholeYears(P[i].birth, [y0 + k, m0, 1]) : 0);
   const yearsFromBal = (y0 - h.balYear) + (m0 - h.balMonth) / 12;
+  // premier décès (deux personnes) : à l'espérance de vie la plus courte, en date
+  let dth = null;
+  if (n === 2 && P[0].lifeExp > 0 && P[1].lifeExp > 0) {
+    const endOf = p => p.birth[0] + (p.birth[1] - 1) / 12 + (p.birth[2] - 1) / 365 + p.lifeExp;
+    const e0 = endOf(P[0]), e1 = endOf(P[1]);
+    if (Math.abs(e0 - e1) > 1e-6) { const d = e0 < e1 ? 0 : 1; dth = { d, s: 1 - d, k: null }; }
+  }
   for (let k = 0; k < 80; k++) {
     const age = [ageAt(0, k), ageAt(1, k)];
     const youngest = n === 2 ? Math.min(age[0], age[1]) : age[0];
     if (youngest > h.ageFin) break;
     const year = y0 + k;
     const { Cf, Cp } = idxFactors(h, year);
-    if (rows.length) AE = AE - rows[rows.length - 1].AI + rows[rows.length - 1].AG + celiNew * Cf;
+    const dead = !!dth && age[dth.d] > P[dth.d].lifeExp;
+    if (dead && dth.k === null) {                     // transfert des actifs à la personne survivante
+      const d = dth.d, s = dth.s;
+      dth.k = k; dth.year = year;
+      if (hh.spouses) {                               // roulement sans impôt entre conjoints
+        I[s] += I[d]; NB[s] += NB[d]; NA[s] += NA[d];
+      } else {                                        // sans lien de conjoint : REER/FERR imposé, reste versé au budget commun
+        const cashIn = I[d] * (1 - h.txDeces);
+        NB[s] += NB[d] + cashIn; NA[s] += NA[d] + cashIn;
+      }
+      I[d] = 0; NB[d] = 0; NA[d] = 0;
+    }
+    if (rows.length) AE = AE - rows[rows.length - 1].AI + rows[rows.length - 1].AG + (dead ? celiNewPer : celiNew) * Cf;
     const D = [0, 0], E = [0, 0], F = [0, 0], K = [0, 0], Sg = [0, 0], Ct = [0, 0], Pay = [0, 0], base = [0, 0], Yd = [0, 0], GR = [0, 0];
     let cash = 0;
     for (let i = 0; i < n; i++) {
+      if (dead && i === dth.d) continue;
       const wf = Math.max(0, Math.min(12, mi[i] - 12 * k)) / 12;          // part de l'année encore au travail
       const kr = Math.floor(mi[i] / 12);
       D[i] = sc.rente[i] > 0 ? sc.rente[i] * Math.pow(1 + (persons[i].renteIdx != null ? persons[i].renteIdx : h.renteIdx), Math.min(Math.max(0, k - kr), persons[i].renteIdxAns != null ? persons[i].renteIdxAns : h.renteIdxAns)) * (1 - wf) : 0;
@@ -1241,8 +1262,28 @@ function simulate(h, hh, persons, sc, opts) {
       base[i] = D[i] + E[i] + F[i] + Sg[i] - Ct[i] + Yd[i];
       cash += D[i] + E[i] + F[i] + Sg[i] - Pay[i] - Ct[i];
     }
-    const obj = (opts.objScale || 1) * (k < h.obj1Ans ? h.objA : h.objB) * Math.pow(1 + h.objIdx, k);
-    const f = { n, spouses: !!hh.spouses && n === 2, qc: !!PV.qc, pv: PV, age, year, Cf, Cp, D, E, F, K, base, cash, I: I.slice(), obj, NB: NB.slice(), GR,
+    // rentes de la personne survivante : part de la rente d'employeur et rente de conjoint survivant du RPC/RRQ
+    let svD = 0, svE = 0;
+    if (dead) {
+      const d = dth.d, s = dth.s, pd = persons[d];
+      const share = pd.survPct != null ? pd.survPct : (hh.spouses ? 0.6 : 0);
+      if (sc.rente[d] > 0 && (pd.survDur == null || k - dth.k < pd.survDur)) {
+        const idx = pd.renteIdx != null ? pd.renteIdx : h.renteIdx, ans = pd.renteIdxAns != null ? pd.renteIdxAns : h.renteIdxAns;
+        svD = share * sc.rente[d] * Math.pow(1 + idx, Math.min(Math.max(0, k - Math.floor(mi[d] / 12)), ans));
+      }
+      if (hh.spouses) {
+        const inf = Math.pow(1 + h.infl, P[s].birth[0] + age[s] - base0);
+        const dec = info[d].rrq65 * inf, own = info[s].rrq65 * inf, cap = rrqMax * inf, got = E[s] > 0;
+        if (age[s] >= 65) {
+          let part = 0.6 * dec;
+          if (got) part = PV.qc ? Math.max(0.375 * dec, 0.6 * dec - 0.4 * own) : 0.6 * dec - 0.4 * Math.min(0.6 * dec, own);
+          svE = Math.max(0, Math.min(part, cap - (got ? own : 0)));
+        } else svE = Math.min(0.375 * dec, cap);      // avant 65 ans : montant fixe non compté
+      }
+      D[s] += svD; E[s] += svE; base[s] += svD + svE; cash += svD + svE;
+    }
+    const obj = (dead && h.objSurv != null ? h.objSurv : 1) * (opts.objScale || 1) * (k < h.obj1Ans ? h.objA : h.objB) * Math.pow(1 + h.objIdx, k);
+    const f = { n, spouses: !!hh.spouses && n === 2 && !dead, qc: !!PV.qc, pv: PV, age, year, Cf, Cp, D, E, F, K, base, cash, I: I.slice(), obj, NB: NB.slice(), GR,
       shMode: opts.shMode,
       mR: Math.pow(1 + h.rend, Math.max(1, h.ageFin - youngest + 1)) * (1 - h.txDeces),
       mN: [0, 1].map(i => i < n ? Math.pow(1 + info[i].nrR, Math.max(1, h.ageFin - youngest + 1)) * (1 - h.txDeces * GR[i]) : 1) };
@@ -1270,7 +1311,7 @@ function simulate(h, hh, persons, sc, opts) {
       NBe[i] = z(NB[i] - V[i]) * (1 + info[i].nrR);
       if (NBe[i] === 0) NAe[i] = 0;
     }
-    rows.push({ k, age, year, V, Yd, G: [V[0] * GR[0], V[1] * GR[1]], NBs: NB.slice(), C: Cf, D, E, F, K, S: Sg, Ct, Pay, obj, I: I.slice(), L: [w.L1, w.L2], N: w.N, O: w.O,
+    rows.push({ k, age, year, dead: dead ? dth.d : -1, svD, svE, V, Yd, G: [V[0] * GR[0], V[1] * GR[1]], NBs: NB.slice(), C: Cf, D, E, F, K, S: Sg, Ct, Pay, obj, I: I.slice(), L: [w.L1, w.L2], N: w.N, O: w.O,
       R: [t.R1, t.R2], T: [t.T1, t.T2], X: [t.X1, t.X2], Z: t.Z, AA, AC, AD, AE, AF, AG, AH, AI, AJ, AK, AL,
       AO, NBe, NAe, AQ: AO[0] + AO[1] + AJ + AK + NBe[0] + NBe[1], ok, taux: AA > 0 ? t.Z / AA : 0 });
     I = AO; AC = AJ; AD = AK; NB = NBe; NA = NAe;
@@ -1283,6 +1324,7 @@ function simulate(h, hh, persons, sc, opts) {
     rows, sc, start: { y: y0, m: m0 }, age0: [ageAt(0, 0), ageAt(1, 0)],
     retAges: [wholeYears(P[0].birth, [rd[0].y, rd[0].m, 1]), P[1] ? wholeYears(P[1].birth, [rd[1].y, rd[1].m, 1]) : 0],
     mi,
+    death: dth && dth.k !== null ? { who: dth.d, k: dth.k, year: dth.year, svD: rows[dth.k].svD, svE: rows[dth.k].svE } : null,
     acc: { reer: [info[0].reer, info[1] ? info[1].reer : 0], celi0: celiStart, room0, nr0: nrStart, nrA0: NA0sum,
            ratio: info.map(x => x && x.ratio), frac: info.map(x => x && x.frac), rrq0: info.map(x => x && x.rrq0), psv0: info.map(x => x && x.psv0) },
     s: {
@@ -1586,6 +1628,13 @@ fr: {
   f_provIdxHint: 'Le Manitoba et l’Île-du-Prince-Édouard n’indexent pas leurs barèmes; la Colombie-Britannique les gèle de 2027 à 2030.',
   acctTitle: 'Qu’avez-vous ? Cochez ce qui s’applique.',
   hasReerLbl: 'REER / FERR', hasCeliLbl: 'CELI', hasNrLbl: 'Placements non enregistrés', hasRenteLbl: 'Rente de retraite de l’employeur',
+  survPct: 'Rente d’employeur versée au survivant', survDur: 'Durée de la rente au survivant', survLife: 'à vie',
+  survHint: 'Au décès de cette personne : pourcentage de sa rente d’employeur reçu par l’autre, et nombre d’années de versement après le décès (vide : à vie).',
+  objSurv: 'Objectif après le premier décès', objSurvHint: 'En % de l’objectif du foyer (100 % : inchangé).',
+  verdictDeath: function (a, y, b, d, e, pp) { return 'Décès de ' + a + ' prévu en ' + y + ' : ' + b + ' reçoit alors ' + d + ' par an de sa rente d’employeur et ' + e + ' par an de rente de survivant du ' + pp + '.'; },
+  ledSurv: function (a, y) { return 'Rentes au survivant (décès de ' + a + ', ' + y + ')'; },
+  ledSurvNote: function (d, e, pp) { return 'Employeur : ' + d + ' · ' + pp + ' : ' + e + ' (estimation). La PSV de la personne décédée cesse.'; },
+  ribSurv: function (a, y) { return a + ' : survivant à partir de ' + y; },
   rxIdx: 'Indexation annuelle de la rente employeur',
   rxAns: 'Pendant combien d’années',
   rxHint: 'Ex. : 1 % pendant 10 ans, puis montant fixe. Mettez 0 % si la rente n’est pas indexée. S’applique à la rente de cette personne, pour toutes les dates.',
@@ -1670,7 +1719,8 @@ fr: {
     '<b>Hypothèses simplifiées.</b> Les rendements, l’inflation et les lois fiscales sont supposés constants ou indexés de façon régulière; en réalité ils varient. Les résultats peuvent s’écarter fortement de la réalité, surtout sur de longues périodes.',
     '<b>Données publiques, mises à jour périodiquement.</b> Les barèmes d’impôt et les montants des régimes publics proviennent de sources publiques (voir la liste ci-dessous) et sont revus une fois par mois. Ils peuvent contenir des erreurs ou être périmés. Vérifiez-les à la source (ARC, Revenu Québec, Retraite Québec, Service Canada) avant toute décision.',
     '<b>Aucune garantie.</b> L’outil est fourni tel quel, sans garantie d’exactitude ni d’adéquation à votre situation. Ses auteurs déclinent toute responsabilité pour les décisions prises à partir des résultats.',
-    '<b>Situations non couvertes.</b> Territoires, pensions étrangères, autres revenus, prestations liées au revenu (SRG, allocations provinciales), réductions d’impôt pour faible revenu, décès précoce, rente de conjoint survivant, régime de retraite à cotisations déterminées complexes.',
+    '<b>Situations non couvertes.</b> Territoires, pensions étrangères, autres revenus, prestations liées au revenu (SRG, allocations provinciales), réductions d’impôt pour faible revenu, décès avant l’âge prévu, rente d’orphelin, prestation de décès, allocation au survivant (SRG), régime de retraite à cotisations déterminées complexes.',
+    '<b>Décès et survivant (estimation).</b> À l’espérance de vie la plus courte, les actifs passent à l’autre personne (sans impôt entre conjoints; autrement le REER/FERR est imposé). Le salaire, la PSV et le RRQ/RPC de la personne décédée cessent. Entre conjoints, la rente de survivant du RRQ/RPC est approchée à partir de règles simplifiées, plafonnée à la rente maximale; avant 65 ans, le montant fixe n’est pas compté. Elle n’est pas validée auprès de Retraite Québec ni de Service Canada. La rente d’employeur au survivant suit le pourcentage et la durée saisis : vérifiez-les dans votre régime.',
     '<b>Confidentialité.</b> Vos réponses restent dans votre navigateur (stockage local de l’appareil). Rien n’est envoyé à un serveur. « Tout effacer » supprime ces données.'
   ],
   sourcesTitle: 'Sources des données',
@@ -1842,6 +1892,13 @@ en: {
   f_provIdxHint: 'Manitoba and Prince Edward Island do not index their brackets; British Columbia freezes them from 2027 to 2030.',
   acctTitle: 'What do you have? Tick what applies.',
   hasReerLbl: 'RRSP / RRIF', hasCeliLbl: 'TFSA', hasNrLbl: 'Non-registered investments', hasRenteLbl: 'Employer pension',
+  survPct: 'Employer pension paid to the survivor', survDur: 'Duration of the survivor pension', survLife: 'for life',
+  survHint: 'When this person dies: share of their employer pension received by the other, and number of years it is paid after the death (blank: for life).',
+  objSurv: 'Target after the first death', objSurvHint: 'As % of the household target (100%: unchanged).',
+  verdictDeath: function (a, y, b, d, e, pp) { return a + ' is expected to die in ' + y + ': ' + b + ' then receives ' + d + ' a year from their employer pension and ' + e + ' a year of ' + pp + ' survivor’s pension.'; },
+  ledSurv: function (a, y) { return 'Survivor pensions (death of ' + a + ', ' + y + ')'; },
+  ledSurvNote: function (d, e, pp) { return 'Employer: ' + d + ' · ' + pp + ': ' + e + ' (estimate). The deceased person’s OAS stops.'; },
+  ribSurv: function (a, y) { return a + ': survivor from ' + y; },
   rxIdx: 'Annual indexation of the employer pension',
   rxAns: 'For how many years',
   rxHint: 'E.g. 1% for 10 years, then a fixed amount. Enter 0% if the pension is not indexed. Applies to this person’s pension, for every date.',
@@ -1925,7 +1982,8 @@ en: {
     '<b>Simplified assumptions.</b> Returns, inflation and tax laws are assumed constant or indexed regularly; in reality they vary. Results can differ greatly from reality, especially over long periods.',
     '<b>Public data, refreshed periodically.</b> Tax brackets and public pension amounts come from public sources (listed below) and are reviewed once a month. They may contain errors or be out of date. Check them at the source (CRA, Revenu Québec, Retraite Québec, Service Canada) before making any decision.',
     '<b>No warranty.</b> The tool is provided as is, with no guarantee of accuracy or suitability for your situation. Its authors accept no liability for decisions made from the results.',
-    '<b>Situations not covered.</b> Territories, foreign pensions, other income, income-tested benefits (GIS, provincial supplements), low-income tax reductions, early death, survivor pensions, complex defined-contribution plans.',
+    '<b>Situations not covered.</b> Territories, foreign pensions, other income, income-tested benefits (GIS, provincial supplements), low-income tax reductions, death before the expected age, orphan’s benefits, death benefit, GIS survivor allowance, complex defined-contribution plans.',
+    '<b>Death and survivor (estimate).</b> At the shorter life expectancy, assets pass to the other person (tax-free between spouses; otherwise the RRSP/RRIF is taxed). The deceased person’s salary, OAS and CPP/QPP stop. Between spouses, the CPP/QPP survivor’s pension is approximated with simplified rules, capped at the maximum pension; before age 65 the flat-rate portion is not counted. It has not been checked with Service Canada or Retraite Québec. The employer survivor pension follows the percentage and duration you enter: check them in your plan.',
     '<b>Privacy.</b> Your answers stay in your browser (the device’s local storage). Nothing is sent to a server. “Clear everything” deletes this data.'
   ],
   sourcesTitle: 'Data sources',
@@ -1961,7 +2019,7 @@ function syncEnd() {
   ps.forEach(function (p) { end = Math.max(end, lifeOf(p) - (young - yf(p))); });
   S.h.ageFin = Math.min(110, Math.max(70, Math.ceil(end - 1e-9)));
 }
-function blankPerson() { return { name: '', birth: null, arrival: null, reer0: 0, celi0: 0, nr0: 0, nrCost: 0, nrRet: null, cot: 0, celiCot: 0, rrq65: 0, salary: 0, sex: '', lifeExp: null, renteIdx: 0, renteIdxAns: 0, hasRente: false, hasReer: false, hasCeli: false, hasNr: false }; }
+function blankPerson() { return { name: '', birth: null, arrival: null, reer0: 0, celi0: 0, nr0: 0, nrCost: 0, nrRet: null, cot: 0, celiCot: 0, rrq65: 0, salary: 0, sex: '', lifeExp: null, survPct: null, survDur: null, renteIdx: 0, renteIdxAns: 0, hasRente: false, hasReer: false, hasCeli: false, hasNr: false }; }
 function blankSc() { return { ret: [{ y: 0, m: 0 }, { y: 0, m: 0 }], rente: [0, 0], rrqAge: [65, 65], psvAge: [65, 65] }; }
 function fresh(lang) {
   return { lang: lang, hh: '', persons: [blankPerson(), blankPerson()], h: defaultAssumptions(), objMode: 'target', objDiff: false, rp: 'manual', same: false, cmp: 1, scs: [blankSc(), blankSc(), blankSc()], sel: 0, detail: false };
@@ -1998,7 +2056,7 @@ function de(i) {
 function lab(base, i) { var d = de(i); return d ? base + ' ' + d : base; }
 function act() {
   return S.persons.slice(0, nP()).map(function (p) {
-    return { birth: p.birth, arrival: p.arrival, reer0: p.reer0 || 0, celi0: p.celi0 || 0, nr0: p.nr0 || 0, nrCost: p.nr0 > 0 && p.nrCost > 0 ? p.nrCost : (p.nr0 || 0), nrRet: p.nrRet != null ? p.nrRet : null, cot: p.cot || 0, celiCot: p.celiCot || 0, hasRente: !!p.hasRente, hasReer: !!p.hasReer, hasCeli: !!p.hasCeli, hasNr: !!p.hasNr, renteIdx: p.renteIdx || 0, renteIdxAns: p.renteIdxAns || 0, rrq65: p.rrq65 || null, salary: p.salary || 0 };
+    return { birth: p.birth, arrival: p.arrival, reer0: p.reer0 || 0, celi0: p.celi0 || 0, nr0: p.nr0 || 0, nrCost: p.nr0 > 0 && p.nrCost > 0 ? p.nrCost : (p.nr0 || 0), nrRet: p.nrRet != null ? p.nrRet : null, cot: p.cot || 0, celiCot: p.celiCot || 0, hasRente: !!p.hasRente, hasReer: !!p.hasReer, hasCeli: !!p.hasCeli, hasNr: !!p.hasNr, renteIdx: p.renteIdx || 0, renteIdxAns: p.renteIdxAns || 0, rrq65: p.rrq65 || null, salary: p.salary || 0, lifeExp: lifeOf(p), survPct: p.survPct != null ? p.survPct : null, survDur: p.survDur != null ? p.survDur : null };
   });
 }
 function scOf(i) {
@@ -2050,6 +2108,8 @@ function load() {
       if (isNum(p.renteIdx) && p.renteIdx >= 0 && p.renteIdx <= 0.05) S.persons[i].renteIdx = p.renteIdx;
       if (isNum(p.renteIdxAns) && p.renteIdxAns >= 0 && p.renteIdxAns <= 40) S.persons[i].renteIdxAns = p.renteIdxAns;
       if (p.sex === 'M' || p.sex === 'F') S.persons[i].sex = p.sex;
+      if (isNum(p.survPct) && p.survPct >= 0 && p.survPct <= 1) S.persons[i].survPct = p.survPct;
+      if (isNum(p.survDur) && p.survDur >= 0 && p.survDur <= 60) S.persons[i].survDur = p.survDur;
       if (isNum(p.lifeExp) && p.lifeExp >= 60 && p.lifeExp <= 110) S.persons[i].lifeExp = p.lifeExp;
     });
     S.objDiff = d.objDiff === true;
@@ -2174,12 +2234,15 @@ function buildPersons() {
   }
   $('#persons').innerHTML = html;
 }
+function survFld() {
+  return nP() === 2 ? fld('o-objSurv', t('objSurv'), 'type="number" inputmode="decimal" min="10" max="100" step="5" data-o="objSurv" value="' + Math.round(S.h.objSurv * 100) + '"', '%', t('objSurvHint')) : '';
+}
 function buildObj() {
   var h = S.h, mx = S.objMode === 'max';
   var html = '<div class="opts" id="obj-modes" style="grid-column:1/-1">' + radios('objMode', t('objModes'), S.objMode) + '</div>';
   if (mx) {
     html += fld('o-objIdx', t('objIdx'), 'type="number" inputmode="decimal" min="0" max="8" step="0.1" data-o="objIdx" value="' + +(h.objIdx * 100).toFixed(2) + '"', '%', t('objIdxHint')) +
-      '<p class="hint" style="grid-column:1/-1;font-size:.85rem;color:var(--ink2);margin:0">' + esc(t('maxHint')) + '</p>';
+      survFld() + '<p class="hint" style="grid-column:1/-1;font-size:.85rem;color:var(--ink2);margin:0">' + esc(t('maxHint')) + '</p>';
     $('#obj').innerHTML = html; return;
   }
   html += fld('o-objA', t('objA'), numAttr(h.objA, 'data-o="objA"'), t('perYear'), t('objAHint')) +
@@ -2189,6 +2252,7 @@ function buildObj() {
     html += fld('o-obj1', t('obj1'), 'type="number" inputmode="numeric" min="1" max="40" step="1" data-o="obj1Ans" value="' + (h.obj1Ans || '') + '"', t('yrs')) +
       fld('o-objB', t('objB'), numAttr(h.objB, 'data-o="objB"'), t('perYear'), t('objBHint'));
   }
+  html += survFld();
   $('#obj').innerHTML = html;
 }
 function ageOpts(cur) { var r = ''; for (var a = 65; a <= 70; a++) r += '<option value="' + a + '"' + (a === cur ? ' selected' : '') + '>' + esc(t('ageOpt', a)) + '</option>'; return r; }
@@ -2220,10 +2284,13 @@ function buildScbs() {
     rx += '<div class="rxrow" data-rxp="' + q + '"' + (renteOf(q) ? '' : ' hidden') + '>' +
       (nP() > 1 ? '<b>' + esc(nm(q)) + '</b>' : '') + '<div class="two">' +
       fld('rx-idx' + q, t('rxIdx'), 'type="number" inputmode="decimal" min="0" max="5" step="0.1" data-rx="renteIdx" data-p="' + q + '" value="' + +((pq.renteIdx || 0) * 100).toFixed(2) + '"', '%') +
-      fld('rx-ans' + q, t('rxAns'), 'type="number" inputmode="numeric" min="0" max="40" step="1" data-rx="renteIdxAns" data-p="' + q + '" value="' + (pq.renteIdxAns || 0) + '"', t('yrs')) + '</div></div>';
+      fld('rx-ans' + q, t('rxAns'), 'type="number" inputmode="numeric" min="0" max="40" step="1" data-rx="renteIdxAns" data-p="' + q + '" value="' + (pq.renteIdxAns || 0) + '"', t('yrs')) + '</div>' +
+      (nP() === 2 ? '<div class="two">' +
+        fld('rx-sp' + q, t('survPct'), 'type="number" inputmode="decimal" min="0" max="100" step="1" data-rx="survPct" data-p="' + q + '" value="' + Math.round((pq.survPct != null ? pq.survPct : (S.hh === 'spouses' ? 0.6 : 0)) * 100) + '"', '%') +
+        fld('rx-sd' + q, t('survDur'), 'type="number" inputmode="numeric" min="0" max="60" step="1" data-rx="survDur" data-p="' + q + '" value="' + (pq.survDur != null ? pq.survDur : '') + '" placeholder="' + esc(t('survLife')) + '"', t('yrs')) + '</div>' : '') + '</div>';
   }
   var html = '<div class="rxbox" id="rxbox"' + (anyRente() ? '' : ' hidden') + '>' + rx +
-    '<span class="hint" style="font-size:.78rem;color:var(--ink2)">' + esc(t('rxHint')) + '</span></div>';
+    '<span class="hint" style="font-size:.78rem;color:var(--ink2)">' + esc(t('rxHint')) + '</span>' + (nP() === 2 ? '<span class="hint" style="font-size:.78rem;color:var(--ink2)">' + esc(t('survHint')) + '</span>' : '') + '</div>';
   var split = nP() === 2 && !S.same;
   for (var i = 0; i < S.cmp; i++) {
     var s = S.scs[i];
@@ -2362,6 +2429,7 @@ function onObj(e) {
   var el = e.target, k = el.getAttribute('data-o'); if (!k) return;
   if (k === 'objDiff') { S.objDiff = el.checked; if (!S.objDiff) { S.h.obj1Ans = 0; S.h.objB = S.h.objA; } else { S.h.obj1Ans = S.h.obj1Ans || 5; S.h.objB = S.h.objB || S.h.objA; } buildObj(); }
   else if (k === 'objIdx') S.h.objIdx = Math.min(0.08, Math.max(0, (parseFloat(el.value) || 0) / 100));
+  else if (k === 'objSurv') { var os = parseFloat(el.value); if (!(os >= 10 && os <= 100)) return; S.h.objSurv = os / 100; }
   else if (k === 'obj1Ans') S.h.obj1Ans = Math.max(0, Math.round(parseFloat(el.value) || 0));
   else { S.h[k] = numOf(el.value); if (k === 'objA' && !S.objDiff) S.h.objB = S.h.objA; }
   save(); schedule();
@@ -2371,7 +2439,9 @@ function onSc(e) {
   if (rx) {
     var rp = S.persons[+e.target.getAttribute('data-p')];
     if (rp) { if (rx === 'renteIdx') rp.renteIdx = Math.min(0.05, Math.max(0, (parseFloat(e.target.value) || 0) / 100));
-      else rp.renteIdxAns = Math.min(40, Math.max(0, Math.round(parseFloat(e.target.value) || 0))); }
+      else if (rx === 'renteIdxAns') rp.renteIdxAns = Math.min(40, Math.max(0, Math.round(parseFloat(e.target.value) || 0)));
+      else if (rx === 'survPct') rp.survPct = e.target.value === '' ? null : Math.min(1, Math.max(0, (parseFloat(e.target.value) || 0) / 100));
+      else rp.survDur = e.target.value === '' ? null : Math.min(60, Math.max(0, Math.round(parseFloat(e.target.value) || 0))); }
     save(); schedule(); return;
   }
   var el = e.target, i = el.getAttribute('data-sc'); if (i == null) return;
@@ -2579,17 +2649,21 @@ function renderMain() {
   var r = results[S.sel];
   renderVerdict(r); renderLedger(); renderRibbon(r); renderCharts(r); renderTable(r); renderCompare(); renderNotes();
 }
+function deathTxt(r) {
+  var d = r.death;
+  return d ? '<span class="death-note" style="display:block;margin-top:8px">' + esc(t('verdictDeath', nm(d.who), d.year, nm(1 - d.who), money(d.svD), money(d.svE), pp())) + '</span>' : '';
+}
 function renderVerdict(r) {
   var s = r.s, sc = r.sc, el = $('#verdict');
   var dep = t(sameRet(sc) ? 'verdictDep' : 'verdictDeps', depTxt(sc), retAgesTxt(r));
   if (s.nbMissed === 0) {
     el.className = 'verdict ok';
     var mxm = S.objMode === 'max';
-    el.innerHTML = '<strong>' + esc(dep) + esc(t(mxm ? 'verdictMaxA' : 'verdictOkA')) + '</strong>' + esc(t(mxm ? 'verdictMaxB' : 'verdictOkB', nP() === 1, money(mxm ? hEff(S.sel).objA : S.h.objA), pct(S.h.objIdx), money(s.brut), money(s.net)));
+    el.innerHTML = '<strong>' + esc(dep) + esc(t(mxm ? 'verdictMaxA' : 'verdictOkA')) + '</strong>' + esc(t(mxm ? 'verdictMaxB' : 'verdictOkB', nP() === 1, money(mxm ? hEff(S.sel).objA : S.h.objA), pct(S.h.objIdx), money(s.brut), money(s.net))) + deathTxt(r);
   } else {
     var lastRow = r.rows[r.rows.length - 1];
     el.className = 'verdict warn';
-    el.innerHTML = '<strong>' + esc(dep) + esc(t('verdictBadA')) + '</strong>' + esc(t('verdictBadB', s.firstMissed.year, s.nbMissed, r.rows.length, money(lastRow.AL), lastRow.year, money(lastRow.obj)));
+    el.innerHTML = '<strong>' + esc(dep) + esc(t('verdictBadA')) + '</strong>' + esc(t('verdictBadB', s.firstMissed.year, s.nbMissed, r.rows.length, money(lastRow.AL), lastRow.year, money(lastRow.obj))) + deathTxt(r);
   }
 }
 function lg(a, b, small) { return '<div class="lg"><span>' + a + '</span><b>' + b + (small ? '<small>' + small + '</small>' : '') + '</b></div>'; }
@@ -2610,6 +2684,7 @@ function renderLedger() {
   if (n === 2 && !sameRet(sc)) {
     dl = lg(L.dates, [0, 1].map(function (p) { return esc(nm(p)) + ' : ' + dateLabel(sc.ret[p].y, sc.ret[p].m) + ' (' + L.atAge(r.retAges[p]) + ')'; }).join('<br>'), L.datesNote);
   }
+  if (r.death) dl += lg(esc(t('ledSurv', nm(r.death.who), r.death.year)), money(r.death.svD + r.death.svE) + '/' + (S.lang === 'fr' ? 'an' : 'yr'), esc(t('ledSurvNote', money(r.death.svD), money(r.death.svE), pp())));
   var html = dl +
     lg(L.reerStart, money(tot(a.reer)), perP(function (i) { return money(a.reer[i]); })) +
     lg(L.celiStart, money(a.celi0)) +
@@ -2646,14 +2721,19 @@ function renderRibbon(r) {
   var at = function (p, age) { var b = S.persons[p].birth; return b[0] + age + (b[1] - 1) / 12 + (b[2] - 1) / 365; };
   var lanes = [];
   for (var i = 0; i < n; i++) {
-    var pre = n === 2 ? nm(i) + ' : ' : '', tRet = sc.ret[i].y + (sc.ret[i].m - 1) / 12;
+    var pre = n === 2 ? nm(i) + ' : ' : '', tRet = sc.ret[i].y + (sc.ret[i].m - 1) / 12, first = lanes.length;
     lanes.push({ t: R.ret(pre, dateLabel(sc.ret[i].y, sc.ret[i].m), r.retAges[i]), from: tRet, color: 'var(--accent)', work: tRet, big: true });
     if (sc.rente[i] > 0) lanes.push({ t: R.rente(pre, money(sc.rente[i])), from: tRet, color: 'var(--c-rente)' });
     var q = at(i, sc.rrqAge[i]), v = at(i, sc.psvAge[i]), f71 = at(i, 71);
     if (q < tE) lanes.push({ t: R.rrq(pre, pp(), sc.rrqAge[i]), from: Math.max(tS, q), color: 'var(--c-rrq)' });
     if (v < tE) lanes.push({ t: R.psv(pre, sc.psvAge[i]), from: Math.max(tS, v), color: 'var(--c-psv)' });
     if (f71 < tE) lanes.push({ t: R.ferr(pre), from: Math.max(tS, f71), color: 'var(--c-reer)' });
+    if (r.death && r.death.who === i) {
+      var tD = r.death.year + (r.start.m - 1) / 12;
+      lanes = lanes.slice(0, first).concat(lanes.slice(first).filter(function (ln) { return ln.from < tD; }).map(function (ln) { ln.to = tD; return ln; }));
+    }
   }
+  if (r.death) lanes.push({ t: t('ribSurv', nm(1 - r.death.who), r.death.year), from: r.death.year + (r.start.m - 1) / 12, color: 'var(--c-p2)' });
   var lane = function (k) { return 22 + k * 38; }, axisY = lane(lanes.length) + 4, H = axisY + 30;
   var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(R.aria) + '">';
   var s = r.s, rm = (r.start.m - 1) / 12;
@@ -2663,7 +2743,7 @@ function renderRibbon(r) {
     if (ln.work != null && ln.work > t0) svg += '<rect x="' + x(t0) + '" y="' + (y0 + 16) + '" width="' + Math.max(2, x(ln.work) - x(t0)) + '" height="10" rx="5" fill="var(--line2)"/>' +
       (x(ln.work) - x(t0) > 120 ? '<text class="muted" x="' + (x(t0) + 2) + '" y="' + (y0 + 10) + '">' + esc(R.work) + '</text>' : '');
     svg += '<text x="' + (late ? Rm - 4 : xf + 2) + '" y="' + (y0 + 10) + '"' + (late ? ' text-anchor="end"' : '') + '>' + esc(ln.t) + '</text>' +
-      '<rect x="' + xf + '" y="' + (y0 + 16) + '" width="' + Math.max(2, Rm - xf) + '" height="10" rx="5" fill="' + ln.color + '"/>';
+      '<rect x="' + xf + '" y="' + (y0 + 16) + '" width="' + Math.max(2, (ln.to != null ? x(ln.to) : Rm) - xf) + '" height="10" rx="5" fill="' + ln.color + '"/>';
   });
   svg += '<line x1="' + L + '" x2="' + Rm + '" y1="' + axisY + '" y2="' + axisY + '" stroke="var(--line)"/>';
   for (var tk = Math.ceil(t0 / 5) * 5; tk <= tE; tk += 5) {
@@ -2773,6 +2853,7 @@ function renderCharts(r) {
 }
 
 /* tableau annuel */
+function agesCell(q) { return (q.dead === 0 ? '†' : q.age[0]) + ' / ' + (q.dead === 1 ? '†' : q.age[1]); }
 function renderTable(r) {
   var B = I18N[S.lang].tb, n = nP(), Cn = function (x) { return '<td>' + (Math.abs(x) < 0.5 ? '–' : money(x)) + '</td>'; };
   var pn = function (base, i) { return n === 2 ? base + ' (' + nm(i) + ')' : base; };
@@ -2794,7 +2875,7 @@ function renderTable(r) {
   var html = '<table><thead><tr>' + heads.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
   r.rows.forEach(function (q) {
     var cls = !q.ok ? 'miss' : (S.objMode !== 'max' && q.k < S.h.obj1Ans ? 'p1' : '');
-    html += '<tr class="' + cls + '"><td>' + q.year + '</td><td>' + (n === 1 ? q.age[0] : q.age[0] + ' / ' + q.age[1]) + '</td>' + (hasSal ? Cn(q.S[0] + q.S[1]) : '') + Cn(q.D[0] + q.D[1]) + Cn(q.E[0] + q.E[1]) + Cn(q.F[0] + q.F[1]);
+    html += '<tr class="' + cls + '"><td>' + q.year + '</td><td>' + (n === 1 ? q.age[0] : agesCell(q)) + '</td>' + (hasSal ? Cn(q.S[0] + q.S[1]) : '') + Cn(q.D[0] + q.D[1]) + Cn(q.E[0] + q.E[1]) + Cn(q.F[0] + q.F[1]);
     for (i = 0; i < n; i++) html += Cn(q.L[i]);
     html += Cn(q.AF + q.V[0] + q.V[1]) + Cn(q.Z) + Cn(q.AL) + Cn(q.obj);
     if (S.detail) {
@@ -3028,6 +3109,14 @@ function buildWorkbook() {
   [['rend', S.h.rend], ['infl', S.h.infl], ['rendNR', S.h.rendNR], ['nrYield', S.h.nrYield], ['txDeces', S.h.txDeces], ['objIdx', S.h.objIdx]].forEach(function (p) { rows.push([X[p[0]], cell(p[1], 'p')]); });
   rows.push([X.ageFin, S.h.ageFin]);
   S.persons.slice(0, nP()).forEach(function (p, i) { rows.push([(S.lang === 'fr' ? 'Espérance de vie' : 'Life expectancy') + ' ' + (S.hh === 'single' ? '' : nm(i)), lifeOf(p)]); });
+  if (n === 2) {
+    rows.push([t('objSurv'), cell(S.h.objSurv, 'p')]);
+    S.persons.slice(0, 2).forEach(function (p, i) {
+      if (!p.hasRente) return;
+      rows.push([t('survPct') + ' — ' + nm(i), cell(p.survPct != null ? p.survPct : (S.hh === 'spouses' ? 0.6 : 0), 'p')]);
+      rows.push([t('survDur') + ' — ' + nm(i), p.survDur != null ? p.survDur : t('survLife')]);
+    });
+  }
   rows.push([]);
   rows.push([cell(X.persons, 'b')]);
   var ph = [X.name, X.birth, X.reer, X.celi, X.nr, X.cost, X.ret, X.cot, X.celiCot, X.rrq, X.sal];
@@ -3082,7 +3171,7 @@ function buildWorkbook() {
     var out = [[cell(X.plan1 + ' ' + depTxt(r.sc), 't')], []];
     var hr = H.map(function (x) { return cell(x, 'h'); }); hr.ht = 48; out.push(hr);
     r.rows.forEach(function (q) {
-      var row = [q.year, n === 1 ? String(q.age[0]) : q.age[0] + ' / ' + q.age[1]];
+      var row = [q.year, n === 1 ? String(q.age[0]) : agesCell(q)];
       if (hasSal) row.push(cell(R(q.S[0] + q.S[1]), 'm'), cell(R(q.Ct[0] + q.Ct[1]), 'm'));
       row.push(cell(R(q.D[0] + q.D[1]), 'm'), cell(R(q.E[0] + q.E[1]), 'm'), cell(R(q.F[0] + q.F[1]), 'm'));
       for (i = 0; i < n; i++) row.push(cell(R(q.L[i]), 'm'));
@@ -3144,7 +3233,7 @@ function init() {
   });
   $('#hh-opts').addEventListener('change', function (e) {
     if (e.target.name !== 'hh') return;
-    S.hh = e.target.value; save(); buildSame(); buildPersons(); buildScbs(); schedule();
+    S.hh = e.target.value; save(); buildSame(); buildPersons(); buildObj(); buildScbs(); schedule();
   });
   $('#same-box').addEventListener('change', function (e) {
     if (e.target.name !== 'same') return;
