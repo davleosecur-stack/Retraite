@@ -1263,13 +1263,16 @@ function simulate(h, hh, persons, sc, opts) {
       cash += D[i] + E[i] + F[i] + Sg[i] - Pay[i] - Ct[i];
     }
     // rentes de la personne survivante : part de la rente d'employeur et rente de conjoint survivant du RPC/RRQ
-    let svD = 0, svE = 0;
+    let svD = 0, svE = 0, gar = 0;
     if (dead) {
       const d = dth.d, s = dth.s, pd = persons[d];
       const share = pd.survPct != null ? pd.survPct : (hh.spouses ? 0.6 : 0);
-      if (sc.rente[d] > 0 && (pd.survDur == null || k - dth.k < pd.survDur)) {
+      if (sc.rente[d] > 0) {
+        // garantie comptée à partir de la retraite : la rente entière est versée à l'autre personne jusqu'à son terme
+        if (pd.garAns > 0) gar = Math.max(0, Math.min(1, (pd.garAns * 12 + mi[d] - 12 * k) / 12));
+        const after = pd.survDur == null || k - dth.k < pd.survDur ? share : 0;
         const idx = pd.renteIdx != null ? pd.renteIdx : h.renteIdx, ans = pd.renteIdxAns != null ? pd.renteIdxAns : h.renteIdxAns;
-        svD = share * sc.rente[d] * Math.pow(1 + idx, Math.min(Math.max(0, k - Math.floor(mi[d] / 12)), ans));
+        svD = (gar + (1 - gar) * after) * sc.rente[d] * Math.pow(1 + idx, Math.min(Math.max(0, k - Math.floor(mi[d] / 12)), ans));
       }
       if (hh.spouses) {
         const inf = Math.pow(1 + h.infl, P[s].birth[0] + age[s] - base0);
@@ -1311,10 +1314,19 @@ function simulate(h, hh, persons, sc, opts) {
       NBe[i] = z(NB[i] - V[i]) * (1 + info[i].nrR);
       if (NBe[i] === 0) NAe[i] = 0;
     }
-    rows.push({ k, age, year, dead: dead ? dth.d : -1, svD, svE, V, Yd, G: [V[0] * GR[0], V[1] * GR[1]], NBs: NB.slice(), C: Cf, D, E, F, K, S: Sg, Ct, Pay, obj, I: I.slice(), L: [w.L1, w.L2], N: w.N, O: w.O,
+    rows.push({ k, age, year, dead: dead ? dth.d : -1, svD, svE, gar, V, Yd, G: [V[0] * GR[0], V[1] * GR[1]], NBs: NB.slice(), C: Cf, D, E, F, K, S: Sg, Ct, Pay, obj, I: I.slice(), L: [w.L1, w.L2], N: w.N, O: w.O,
       R: [t.R1, t.R2], T: [t.T1, t.T2], X: [t.X1, t.X2], Z: t.Z, AA, AC, AD, AE, AF, AG, AH, AI, AJ, AK, AL,
       AO, NBe, NAe, AQ: AO[0] + AO[1] + AJ + AK + NBe[0] + NBe[1], ok, taux: AA > 0 ? t.Z / AA : 0 });
     I = AO; AC = AJ; AD = AK; NB = NBe; NA = NAe;
+  }
+  let death = null;
+  if (dth && dth.k !== null) {
+    const first = rows[dth.k];
+    death = { who: dth.d, k: dth.k, year: dth.year, svD: first.svD, svE: first.svE, garEnd: null, svDAfter: null };
+    if (first.gar > 0) {                               // première année sans garantie
+      const next = rows.find(r => r.k > dth.k && r.gar === 0);
+      if (next) { death.garEnd = next.year; death.svDAfter = next.svD; }
+    }
   }
   const last = rows[rows.length - 1];
   const missed = rows.filter(r => !r.ok);
@@ -1324,7 +1336,7 @@ function simulate(h, hh, persons, sc, opts) {
     rows, sc, start: { y: y0, m: m0 }, age0: [ageAt(0, 0), ageAt(1, 0)],
     retAges: [wholeYears(P[0].birth, [rd[0].y, rd[0].m, 1]), P[1] ? wholeYears(P[1].birth, [rd[1].y, rd[1].m, 1]) : 0],
     mi,
-    death: dth && dth.k !== null ? { who: dth.d, k: dth.k, year: dth.year, svD: rows[dth.k].svD, svE: rows[dth.k].svE } : null,
+    death,
     acc: { reer: [info[0].reer, info[1] ? info[1].reer : 0], celi0: celiStart, room0, nr0: nrStart, nrA0: NA0sum,
            ratio: info.map(x => x && x.ratio), frac: info.map(x => x && x.frac), rrq0: info.map(x => x && x.rrq0), psv0: info.map(x => x && x.psv0) },
     s: {
@@ -1629,7 +1641,9 @@ fr: {
   acctTitle: 'Qu’avez-vous ? Cochez ce qui s’applique.',
   hasReerLbl: 'REER / FERR', hasCeliLbl: 'CELI', hasNrLbl: 'Placements non enregistrés', hasRenteLbl: 'Rente de retraite de l’employeur',
   survPct: 'Rente d’employeur versée au survivant', survDur: 'Durée de la rente au survivant', survLife: 'à vie',
-  survHint: 'Au décès de cette personne : pourcentage de sa rente d’employeur reçu par l’autre, et nombre d’années de versement après le décès (vide : à vie).',
+  garLbl: 'Garantie à partir de la prise de la retraite',
+  garThen: function (y, d) { return 'La garantie prend fin ; à partir de ' + y + ', la rente d’employeur reçue est de ' + d + ' par an.'; },
+  survHint: 'Garantie (0 : aucune) : en cas de décès avant son terme, la rente entière continue d’être versée à l’autre jusqu’à la fin de la garantie, puis le pourcentage au survivant s’applique. Au décès de cette personne : pourcentage de sa rente d’employeur reçu par l’autre, et nombre d’années de versement après le décès (vide : à vie).',
   objSurv: 'Objectif après le premier décès', objSurvHint: 'En % de l’objectif du foyer (100 % : inchangé).',
   verdictDeath: function (a, y, b, d, e, pp) { return 'Décès de ' + a + ' prévu en ' + y + ' : ' + b + ' reçoit alors ' + d + ' par an de sa rente d’employeur et ' + e + ' par an de rente de survivant du ' + pp + '.'; },
   ledSurv: function (a, y) { return 'Rentes au survivant (décès de ' + a + ', ' + y + ')'; },
@@ -1720,7 +1734,7 @@ fr: {
     '<b>Données publiques, mises à jour périodiquement.</b> Les barèmes d’impôt et les montants des régimes publics proviennent de sources publiques (voir la liste ci-dessous) et sont revus une fois par mois. Ils peuvent contenir des erreurs ou être périmés. Vérifiez-les à la source (ARC, Revenu Québec, Retraite Québec, Service Canada) avant toute décision.',
     '<b>Aucune garantie.</b> L’outil est fourni tel quel, sans garantie d’exactitude ni d’adéquation à votre situation. Ses auteurs déclinent toute responsabilité pour les décisions prises à partir des résultats.',
     '<b>Situations non couvertes.</b> Territoires, pensions étrangères, autres revenus, prestations liées au revenu (SRG, allocations provinciales), réductions d’impôt pour faible revenu, décès avant l’âge prévu, rente d’orphelin, prestation de décès, allocation au survivant (SRG), régime de retraite à cotisations déterminées complexes.',
-    '<b>Décès et survivant (estimation).</b> À l’espérance de vie la plus courte, les actifs passent à l’autre personne (sans impôt entre conjoints; autrement le REER/FERR est imposé). Le salaire, la PSV et le RRQ/RPC de la personne décédée cessent. Entre conjoints, la rente de survivant du RRQ/RPC est approchée à partir de règles simplifiées, plafonnée à la rente maximale; avant 65 ans, le montant fixe n’est pas compté. Elle n’est pas validée auprès de Retraite Québec ni de Service Canada. La rente d’employeur au survivant suit le pourcentage et la durée saisis : vérifiez-les dans votre régime.',
+    '<b>Décès et survivant (estimation).</b> À l’espérance de vie la plus courte, les actifs passent à l’autre personne (sans impôt entre conjoints; autrement le REER/FERR est imposé). Le salaire, la PSV et le RRQ/RPC de la personne décédée cessent. Entre conjoints, la rente de survivant du RRQ/RPC est approchée à partir de règles simplifiées, plafonnée à la rente maximale; avant 65 ans, le montant fixe n’est pas compté. Elle n’est pas validée auprès de Retraite Québec ni de Service Canada. La rente d’employeur au survivant suit la garantie (rente entière jusqu’à son terme), le pourcentage et la durée saisis : vérifiez-les dans votre régime.',
     '<b>Confidentialité.</b> Vos réponses restent dans votre navigateur (stockage local de l’appareil). Rien n’est envoyé à un serveur. « Tout effacer » supprime ces données.'
   ],
   sourcesTitle: 'Sources des données',
@@ -1893,7 +1907,9 @@ en: {
   acctTitle: 'What do you have? Tick what applies.',
   hasReerLbl: 'RRSP / RRIF', hasCeliLbl: 'TFSA', hasNrLbl: 'Non-registered investments', hasRenteLbl: 'Employer pension',
   survPct: 'Employer pension paid to the survivor', survDur: 'Duration of the survivor pension', survLife: 'for life',
-  survHint: 'When this person dies: share of their employer pension received by the other, and number of years it is paid after the death (blank: for life).',
+  garLbl: 'Guarantee from the start of retirement',
+  garThen: function (y, d) { return 'The guarantee ends; from ' + y + ', the employer pension received is ' + d + ' a year.'; },
+  survHint: 'Guarantee (0: none): if death occurs before it ends, the full pension keeps being paid to the other person until the guarantee ends, then the survivor percentage applies. When this person dies: share of their employer pension received by the other, and number of years it is paid after the death (blank: for life).',
   objSurv: 'Target after the first death', objSurvHint: 'As % of the household target (100%: unchanged).',
   verdictDeath: function (a, y, b, d, e, pp) { return a + ' is expected to die in ' + y + ': ' + b + ' then receives ' + d + ' a year from their employer pension and ' + e + ' a year of ' + pp + ' survivor’s pension.'; },
   ledSurv: function (a, y) { return 'Survivor pensions (death of ' + a + ', ' + y + ')'; },
@@ -1983,7 +1999,7 @@ en: {
     '<b>Public data, refreshed periodically.</b> Tax brackets and public pension amounts come from public sources (listed below) and are reviewed once a month. They may contain errors or be out of date. Check them at the source (CRA, Revenu Québec, Retraite Québec, Service Canada) before making any decision.',
     '<b>No warranty.</b> The tool is provided as is, with no guarantee of accuracy or suitability for your situation. Its authors accept no liability for decisions made from the results.',
     '<b>Situations not covered.</b> Territories, foreign pensions, other income, income-tested benefits (GIS, provincial supplements), low-income tax reductions, death before the expected age, orphan’s benefits, death benefit, GIS survivor allowance, complex defined-contribution plans.',
-    '<b>Death and survivor (estimate).</b> At the shorter life expectancy, assets pass to the other person (tax-free between spouses; otherwise the RRSP/RRIF is taxed). The deceased person’s salary, OAS and CPP/QPP stop. Between spouses, the CPP/QPP survivor’s pension is approximated with simplified rules, capped at the maximum pension; before age 65 the flat-rate portion is not counted. It has not been checked with Service Canada or Retraite Québec. The employer survivor pension follows the percentage and duration you enter: check them in your plan.',
+    '<b>Death and survivor (estimate).</b> At the shorter life expectancy, assets pass to the other person (tax-free between spouses; otherwise the RRSP/RRIF is taxed). The deceased person’s salary, OAS and CPP/QPP stop. Between spouses, the CPP/QPP survivor’s pension is approximated with simplified rules, capped at the maximum pension; before age 65 the flat-rate portion is not counted. It has not been checked with Service Canada or Retraite Québec. The employer survivor pension follows the guarantee (full pension until it ends), percentage and duration you enter: check them in your plan.',
     '<b>Privacy.</b> Your answers stay in your browser (the device’s local storage). Nothing is sent to a server. “Clear everything” deletes this data.'
   ],
   sourcesTitle: 'Data sources',
@@ -2019,7 +2035,7 @@ function syncEnd() {
   ps.forEach(function (p) { end = Math.max(end, lifeOf(p) - (young - yf(p))); });
   S.h.ageFin = Math.min(110, Math.max(70, Math.ceil(end - 1e-9)));
 }
-function blankPerson() { return { name: '', birth: null, arrival: null, reer0: 0, celi0: 0, nr0: 0, nrCost: 0, nrRet: null, cot: 0, celiCot: 0, rrq65: 0, salary: 0, sex: '', lifeExp: null, survPct: null, survDur: null, renteIdx: 0, renteIdxAns: 0, hasRente: false, hasReer: false, hasCeli: false, hasNr: false }; }
+function blankPerson() { return { name: '', birth: null, arrival: null, reer0: 0, celi0: 0, nr0: 0, nrCost: 0, nrRet: null, cot: 0, celiCot: 0, rrq65: 0, salary: 0, sex: '', lifeExp: null, survPct: null, survDur: null, garAns: 0, renteIdx: 0, renteIdxAns: 0, hasRente: false, hasReer: false, hasCeli: false, hasNr: false }; }
 function blankSc() { return { ret: [{ y: 0, m: 0 }, { y: 0, m: 0 }], rente: [0, 0], rrqAge: [65, 65], psvAge: [65, 65] }; }
 function fresh(lang) {
   return { lang: lang, hh: '', persons: [blankPerson(), blankPerson()], h: defaultAssumptions(), objMode: 'target', objDiff: false, rp: 'manual', same: false, cmp: 1, scs: [blankSc(), blankSc(), blankSc()], sel: 0, detail: false };
@@ -2056,7 +2072,7 @@ function de(i) {
 function lab(base, i) { var d = de(i); return d ? base + ' ' + d : base; }
 function act() {
   return S.persons.slice(0, nP()).map(function (p) {
-    return { birth: p.birth, arrival: p.arrival, reer0: p.reer0 || 0, celi0: p.celi0 || 0, nr0: p.nr0 || 0, nrCost: p.nr0 > 0 && p.nrCost > 0 ? p.nrCost : (p.nr0 || 0), nrRet: p.nrRet != null ? p.nrRet : null, cot: p.cot || 0, celiCot: p.celiCot || 0, hasRente: !!p.hasRente, hasReer: !!p.hasReer, hasCeli: !!p.hasCeli, hasNr: !!p.hasNr, renteIdx: p.renteIdx || 0, renteIdxAns: p.renteIdxAns || 0, rrq65: p.rrq65 || null, salary: p.salary || 0, lifeExp: lifeOf(p), survPct: p.survPct != null ? p.survPct : null, survDur: p.survDur != null ? p.survDur : null };
+    return { birth: p.birth, arrival: p.arrival, reer0: p.reer0 || 0, celi0: p.celi0 || 0, nr0: p.nr0 || 0, nrCost: p.nr0 > 0 && p.nrCost > 0 ? p.nrCost : (p.nr0 || 0), nrRet: p.nrRet != null ? p.nrRet : null, cot: p.cot || 0, celiCot: p.celiCot || 0, hasRente: !!p.hasRente, hasReer: !!p.hasReer, hasCeli: !!p.hasCeli, hasNr: !!p.hasNr, renteIdx: p.renteIdx || 0, renteIdxAns: p.renteIdxAns || 0, rrq65: p.rrq65 || null, salary: p.salary || 0, lifeExp: lifeOf(p), survPct: p.survPct != null ? p.survPct : null, survDur: p.survDur != null ? p.survDur : null, garAns: p.garAns || 0 };
   });
 }
 function scOf(i) {
@@ -2110,6 +2126,7 @@ function load() {
       if (p.sex === 'M' || p.sex === 'F') S.persons[i].sex = p.sex;
       if (isNum(p.survPct) && p.survPct >= 0 && p.survPct <= 1) S.persons[i].survPct = p.survPct;
       if (isNum(p.survDur) && p.survDur >= 0 && p.survDur <= 60) S.persons[i].survDur = p.survDur;
+      if (isNum(p.garAns) && p.garAns >= 0 && p.garAns <= 40) S.persons[i].garAns = p.garAns;
       if (isNum(p.lifeExp) && p.lifeExp >= 60 && p.lifeExp <= 110) S.persons[i].lifeExp = p.lifeExp;
     });
     S.objDiff = d.objDiff === true;
@@ -2287,7 +2304,8 @@ function buildScbs() {
       fld('rx-ans' + q, t('rxAns'), 'type="number" inputmode="numeric" min="0" max="40" step="1" data-rx="renteIdxAns" data-p="' + q + '" value="' + (pq.renteIdxAns || 0) + '"', t('yrs')) + '</div>' +
       (nP() === 2 ? '<div class="two">' +
         fld('rx-sp' + q, t('survPct'), 'type="number" inputmode="decimal" min="0" max="100" step="1" data-rx="survPct" data-p="' + q + '" value="' + Math.round((pq.survPct != null ? pq.survPct : (S.hh === 'spouses' ? 0.6 : 0)) * 100) + '"', '%') +
-        fld('rx-sd' + q, t('survDur'), 'type="number" inputmode="numeric" min="0" max="60" step="1" data-rx="survDur" data-p="' + q + '" value="' + (pq.survDur != null ? pq.survDur : '') + '" placeholder="' + esc(t('survLife')) + '"', t('yrs')) + '</div>' : '') + '</div>';
+        fld('rx-sd' + q, t('survDur'), 'type="number" inputmode="numeric" min="0" max="60" step="1" data-rx="survDur" data-p="' + q + '" value="' + (pq.survDur != null ? pq.survDur : '') + '" placeholder="' + esc(t('survLife')) + '"', t('yrs')) + '</div><div class="two">' +
+        fld('rx-ga' + q, t('garLbl'), 'type="number" inputmode="numeric" min="0" max="40" step="1" data-rx="garAns" data-p="' + q + '" value="' + (pq.garAns || '') + '" placeholder="0"', t('yrs')) + '<div></div></div>' : '') + '</div>';
   }
   var html = '<div class="rxbox" id="rxbox"' + (anyRente() ? '' : ' hidden') + '>' + rx +
     '<span class="hint" style="font-size:.78rem;color:var(--ink2)">' + esc(t('rxHint')) + '</span>' + (nP() === 2 ? '<span class="hint" style="font-size:.78rem;color:var(--ink2)">' + esc(t('survHint')) + '</span>' : '') + '</div>';
@@ -2441,6 +2459,7 @@ function onSc(e) {
     if (rp) { if (rx === 'renteIdx') rp.renteIdx = Math.min(0.05, Math.max(0, (parseFloat(e.target.value) || 0) / 100));
       else if (rx === 'renteIdxAns') rp.renteIdxAns = Math.min(40, Math.max(0, Math.round(parseFloat(e.target.value) || 0)));
       else if (rx === 'survPct') rp.survPct = e.target.value === '' ? null : Math.min(1, Math.max(0, (parseFloat(e.target.value) || 0) / 100));
+      else if (rx === 'garAns') rp.garAns = Math.min(40, Math.max(0, Math.round(parseFloat(e.target.value) || 0)));
       else rp.survDur = e.target.value === '' ? null : Math.min(60, Math.max(0, Math.round(parseFloat(e.target.value) || 0))); }
     save(); schedule(); return;
   }
@@ -2651,7 +2670,7 @@ function renderMain() {
 }
 function deathTxt(r) {
   var d = r.death;
-  return d ? '<span class="death-note" style="display:block;margin-top:8px">' + esc(t('verdictDeath', nm(d.who), d.year, nm(1 - d.who), money(d.svD), money(d.svE), pp())) + '</span>' : '';
+  return d ? '<span class="death-note" style="display:block;margin-top:8px">' + esc(t('verdictDeath', nm(d.who), d.year, nm(1 - d.who), money(d.svD), money(d.svE), pp()) + (d.garEnd ? ' ' + t('garThen', d.garEnd, money(d.svDAfter)) : '')) + '</span>' : '';
 }
 function renderVerdict(r) {
   var s = r.s, sc = r.sc, el = $('#verdict');
@@ -2684,7 +2703,7 @@ function renderLedger() {
   if (n === 2 && !sameRet(sc)) {
     dl = lg(L.dates, [0, 1].map(function (p) { return esc(nm(p)) + ' : ' + dateLabel(sc.ret[p].y, sc.ret[p].m) + ' (' + L.atAge(r.retAges[p]) + ')'; }).join('<br>'), L.datesNote);
   }
-  if (r.death) dl += lg(esc(t('ledSurv', nm(r.death.who), r.death.year)), money(r.death.svD + r.death.svE) + '/' + (S.lang === 'fr' ? 'an' : 'yr'), esc(t('ledSurvNote', money(r.death.svD), money(r.death.svE), pp())));
+  if (r.death) dl += lg(esc(t('ledSurv', nm(r.death.who), r.death.year)), money(r.death.svD + r.death.svE) + '/' + (S.lang === 'fr' ? 'an' : 'yr'), esc(t('ledSurvNote', money(r.death.svD), money(r.death.svE), pp()) + (r.death.garEnd ? ' ' + t('garThen', r.death.garEnd, money(r.death.svDAfter)) : '')));
   var html = dl +
     lg(L.reerStart, money(tot(a.reer)), perP(function (i) { return money(a.reer[i]); })) +
     lg(L.celiStart, money(a.celi0)) +
@@ -3115,6 +3134,7 @@ function buildWorkbook() {
       if (!p.hasRente) return;
       rows.push([t('survPct') + ' — ' + nm(i), cell(p.survPct != null ? p.survPct : (S.hh === 'spouses' ? 0.6 : 0), 'p')]);
       rows.push([t('survDur') + ' — ' + nm(i), p.survDur != null ? p.survDur : t('survLife')]);
+      rows.push([t('garLbl') + ' — ' + nm(i), p.garAns || 0]);
     });
   }
   rows.push([]);
